@@ -5,7 +5,7 @@ import {
   CheckCircle2,
   Database,
   GitBranch,
-  Layers,
+
   Lock,
   Mail,
   ShieldCheck,
@@ -13,6 +13,7 @@ import {
   Zap,
 } from "lucide-react";
 import { BRAND, PLAN_CATALOG, type PlanTier } from "@/lib/brand";
+import { PaperBoatIcon } from "@/components/icons/paper-boat-icon";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -36,7 +37,7 @@ export default function HomePage() {
               className="flex items-center gap-2.5 font-semibold tracking-tight"
             >
               <span className="flex h-7 w-7 items-center justify-center rounded-md bg-zinc-950 text-teal-400">
-                <Layers className="h-4 w-4" />
+                <PaperBoatIcon className="h-4 w-4" />
               </span>
               <span>{BRAND.name}</span>
             </Link>

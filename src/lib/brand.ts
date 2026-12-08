@@ -5,8 +5,8 @@
  */
 
 export const BRAND = {
-  name: process.env.NEXT_PUBLIC_BRAND_NAME || "ApexCloud",
-  domain: process.env.NEXT_PUBLIC_BRAND_DOMAIN || "yourcloudbrand.com",
+  name: process.env.NEXT_PUBLIC_BRAND_NAME || "Shipbase",
+  domain: process.env.NEXT_PUBLIC_BRAND_DOMAIN || "shipbase.me",
   appUrl: process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000",
   get portalHost() {
     return `app.${this.domain}`;

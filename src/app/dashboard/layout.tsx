@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
   CreditCard,
-  Layers,
+
   LogOut,
   Plus,
   Radio,
@@ -10,6 +10,7 @@ import {
 import { getTenantContext } from "@/lib/tenant";
 import { logoutAction } from "@/app/actions/auth";
 import { BRAND, PLAN_CATALOG } from "@/lib/brand";
+import { PaperBoatIcon } from "@/components/icons/paper-boat-icon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SidebarNav } from "@/components/dashboard/sidebar-nav";
@@ -70,7 +71,7 @@ export default async function DashboardLayout({
             className="flex items-center gap-2.5 text-sm font-semibold tracking-tight text-zinc-950"
           >
             <span className="flex h-7 w-7 items-center justify-center rounded-md bg-zinc-950 text-teal-400 shadow-2xs">
-              <Layers className="h-4 w-4" />
+              <PaperBoatIcon className="h-4 w-4" />
             </span>
             <span>{BRAND.name}</span>
           </Link>

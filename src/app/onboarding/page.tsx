@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { Layers } from "lucide-react";
+import { PaperBoatIcon } from "@/components/icons/paper-boat-icon";
 import { createClient } from "@/lib/supabase/server";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { BRAND } from "@/lib/brand";
@@ -40,8 +40,8 @@ export default async function OnboardingPage() {
       <header className="border-b border-zinc-200 bg-white">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-6">
           <div className="flex items-center gap-2.5 text-sm font-semibold tracking-tight">
-            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-zinc-950 text-white">
-              <Layers className="h-4 w-4" />
+            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-zinc-950 text-teal-400">
+              <PaperBoatIcon className="h-4 w-4" />
             </span>
             <span>{BRAND.name}</span>
           </div>

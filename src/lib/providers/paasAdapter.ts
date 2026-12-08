@@ -21,7 +21,7 @@ function getEngineConfig() {
       ? "coolify"
       : "dokploy";
   const baseUrl = (
-    process.env.PAAS_BASE_URL || "https://paas-internal.yourcloudbrand.com"
+    process.env.PAAS_BASE_URL || "https://paas-internal.shipbase.me"
   ).replace(/\/+$/, "");
   const apiKey = process.env.PAAS_API_KEY || "";
   const mockUpstream =

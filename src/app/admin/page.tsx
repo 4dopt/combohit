@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Layers, ShieldAlert } from "lucide-react";
+import { ArrowLeft, ShieldAlert } from "lucide-react";
+import { PaperBoatIcon } from "@/components/icons/paper-boat-icon";
 import { getTenantContext } from "@/lib/tenant";
 import {
   listAllOrganizationsForAdmin,
@@ -39,7 +40,7 @@ export default async function AdminConsolePage() {
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-6">
           <div className="flex items-center gap-3">
             <span className="flex h-7 w-7 items-center justify-center rounded-md bg-zinc-950 text-amber-400">
-              <Layers className="h-4 w-4" />
+              <PaperBoatIcon className="h-4 w-4" />
             </span>
             <span className="text-sm font-semibold text-zinc-950">
               {BRAND.name} Internal Operations

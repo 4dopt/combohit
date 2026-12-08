@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Layers } from "lucide-react";
+import { PaperBoatIcon } from "@/components/icons/paper-boat-icon";
 import { BRAND } from "@/lib/brand";
 
 export default function AuthLayout({
@@ -15,8 +15,8 @@ export default function AuthLayout({
             href="/"
             className="flex items-center gap-2.5 text-sm font-semibold tracking-tight text-zinc-950"
           >
-            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-zinc-950 text-white">
-              <Layers className="h-4 w-4" />
+            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-zinc-950 text-teal-400">
+              <PaperBoatIcon className="h-4 w-4" />
             </span>
             <span>{BRAND.name}</span>
           </Link>

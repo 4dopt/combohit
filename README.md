@@ -1,6 +1,6 @@
 # White-Label Managed Cloud, Database & Email Portal
 
-Multi-tenant SaaS control plane (`app.yourcloudbrand.com`) built with **Next.js 15 (App Router)**, **TypeScript**, **Tailwind CSS**, **Shadcn/UI**, **Stripe**, and **Supabase Auth + PostgreSQL Row-Level Security** in a crisp **Netlify + Resend** developer studio aesthetic.
+Multi-tenant SaaS control plane (`app.shipbase.me`) built with **Next.js 15 (App Router)**, **TypeScript**, **Tailwind CSS**, **Shadcn/UI**, **Stripe**, and **Supabase Auth + PostgreSQL Row-Level Security** in a crisp **Netlify + Resend** developer studio aesthetic.
 
 ## Completed Milestones
 - [x] **Phase 1: Project Scaffolding & Control-Plane Auth** (Supabase SSR, PKCE callback, strict RLS, billing-column trigger protection, Sandbox auth fallback)
