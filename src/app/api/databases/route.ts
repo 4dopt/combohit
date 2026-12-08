@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getTenantContext } from "@/lib/tenant";
-import { checkRateLimit } from "@/lib/security/rate-limit";
+import { checkPersistentRateLimit } from "@/lib/security/rate-limit";
 import { maskWhiteLabelMessage } from "@/lib/security/sanitize";
 import {
   appendAuditLog,
@@ -32,7 +32,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const rl = checkRateLimit(`db:create:${ctx.organization.id}`, 8, 60_000);
+  const rl = await checkPersistentRateLimit({
+    key: `db:create:${ctx.organization.id}`,
+    orgId: ctx.organization.id,
+    actions: ["database.provisioned", "database.provision.failed"],
+    limit: 8,
+    windowMs: 60_000,
+  });
   if (!rl.allowed) {
     return NextResponse.json(
       { error: `Rate limit exceeded. Try again in ${rl.retryAfterSec}s.` },

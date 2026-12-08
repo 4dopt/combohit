@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getTenantContext } from "@/lib/tenant";
-import { checkRateLimit } from "@/lib/security/rate-limit";
+import { checkPersistentRateLimit } from "@/lib/security/rate-limit";
+import { buildGitDeployWebhookUrl } from "@/lib/security/git-webhook";
 import { maskWhiteLabelMessage } from "@/lib/security/sanitize";
 import {
   appendAuditLog,
@@ -21,6 +22,7 @@ const createAppSchema = z.object({
     .trim()
     .url("Enter a valid Git repository URL (https://github.com/org/repo)."),
   gitBranch: z.string().trim().min(1).max(60).default("main"),
+  gitDeployToken: z.string().trim().max(256).optional().default(""),
   customDomain: z
     .string()
     .trim()
@@ -52,7 +54,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const rl = checkRateLimit(`apps:create:${ctx.organization.id}`, 10, 60_000);
+  const rl = await checkPersistentRateLimit({
+    key: `apps:create:${ctx.organization.id}`,
+    orgId: ctx.organization.id,
+    actions: ["app.provisioned", "app.provision.failed"],
+    limit: 10,
+    windowMs: 60_000,
+  });
   if (!rl.allowed) {
     return NextResponse.json(
       { error: `Rate limit exceeded. Try again in ${rl.retryAfterSec}s.` },
@@ -104,7 +112,16 @@ export async function POST(req: Request) {
     } = existing;
     void _p;
     void _a;
-    return NextResponse.json({ app: safeExisting, idempotent: true });
+    return NextResponse.json({
+      app: {
+        ...safeExisting,
+        deploy_webhook_url: buildGitDeployWebhookUrl(
+          ctx.organization.id,
+          existing.id
+        ),
+      },
+      idempotent: true,
+    });
   }
 
   try {
@@ -125,6 +142,7 @@ export async function POST(req: Request) {
       domain: input.customDomain,
       buildCommand: input.buildCommand,
       envVars: envMap,
+      gitDeployToken: input.gitDeployToken || undefined,
     });
 
     const created = await insertCloudAppRecord({
@@ -150,10 +168,22 @@ export async function POST(req: Request) {
         app_name: input.displayName,
         domain: input.customDomain,
         branch: input.gitBranch,
+        private_repo_auth: Boolean(input.gitDeployToken),
       },
     });
 
-    return NextResponse.json({ app: created }, { status: 201 });
+    return NextResponse.json(
+      {
+        app: {
+          ...created,
+          deploy_webhook_url: buildGitDeployWebhookUrl(
+            ctx.organization.id,
+            created.id
+          ),
+        },
+      },
+      { status: 201 }
+    );
   } catch (err) {
     await appendAuditLog({
       orgId: ctx.organization.id,

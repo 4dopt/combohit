@@ -95,6 +95,12 @@ export function AppsClient({
   );
   const [redeployingId, setRedeployingId] = useState<string | null>(null);
   const [copiedDomain, setCopiedDomain] = useState<string | null>(null);
+  const [copiedWebhookId, setCopiedWebhookId] = useState<string | null>(null);
+  const [gitDeployToken, setGitDeployToken] = useState("");
+  const [liveLogsMap, setLiveLogsMap] = useState<
+    Record<string, { ts: string; msg: string; tone: string }[]>
+  >({});
+  const [loadingLogsId, setLoadingLogsId] = useState<string | null>(null);
 
   // Create App Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -142,6 +148,56 @@ export function AppsClient({
     filter === "all" ? true : a.deploy_status === filter
   );
 
+  async function refreshAppTelemetry(appId: string) {
+    setLoadingLogsId(appId);
+    try {
+      const res = await fetch(`/api/apps/${appId}/logs`, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.logLines)) {
+        const toneMap: Record<string, string> = {
+          muted: "text-zinc-400",
+          default: "text-zinc-200",
+          accent: "text-teal-300",
+          success: "text-emerald-400",
+          error: "text-red-400",
+        };
+        setLiveLogsMap((prev) => ({
+          ...prev,
+          [appId]: data.logLines.map(
+            (l: { ts: string; msg: string; tone?: string }) => ({
+              ts: l.ts,
+              msg: l.msg,
+              tone: toneMap[l.tone ?? "default"] ?? "text-zinc-200",
+            })
+          ),
+        }));
+      }
+      if (data.deployStatus) {
+        setApps((prev) =>
+          prev.map((a) =>
+            a.id === appId
+              ? {
+                  ...a,
+                  deploy_status: data.deployStatus,
+                  deploy_webhook_url:
+                    data.deployWebhookUrl ?? a.deploy_webhook_url,
+                }
+              : a
+          )
+        );
+      }
+    } finally {
+      setLoadingLogsId((curr) => (curr === appId ? null : curr));
+    }
+  }
+
+  useEffect(() => {
+    if (openLogAppId) {
+      void refreshAppTelemetry(openLogAppId);
+    }
+  }, [openLogAppId]);
+
   async function handleRedeploy(appId: string) {
     setRedeployingId(appId);
     setOpenLogAppId(appId);
@@ -165,6 +221,7 @@ export function AppsClient({
       );
       router.refresh();
     } finally {
+      void refreshAppTelemetry(appId);
       setRedeployingId(null);
     }
   }
@@ -253,6 +310,7 @@ export function AppsClient({
           displayName,
           gitRepoUrl,
           gitBranch,
+          gitDeployToken,
           buildCommand,
           customDomain,
           region,
@@ -276,6 +334,7 @@ export function AppsClient({
       setModalOpen(false);
       setDisplayName("");
       setGitRepoUrl("");
+      setGitDeployToken("");
       setCustomDomain("");
       router.replace("/dashboard/apps");
       router.refresh();
@@ -538,6 +597,40 @@ export function AppsClient({
                   </div>
                 </div>
 
+                {app.deploy_webhook_url && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 bg-zinc-50/50 px-5 py-2.5 text-[11px]">
+                    <span className="text-zinc-500">
+                      Git-Push Auto-Deploy Webhook:{" "}
+                      <code className="font-mono text-zinc-700">
+                        {app.deploy_webhook_url.slice(0, 48)}...
+                      </code>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(
+                          app.deploy_webhook_url ?? ""
+                        );
+                        setCopiedWebhookId(app.id);
+                        setTimeout(() => setCopiedWebhookId(null), 2000);
+                      }}
+                      className="inline-flex items-center gap-1 rounded border border-zinc-200 bg-white px-2 py-0.5 font-medium text-zinc-700 hover:border-zinc-400 cursor-pointer"
+                    >
+                      {copiedWebhookId === app.id ? (
+                        <>
+                          <Check className="h-3 w-3 text-emerald-600" />
+                          Copied Webhook URL
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" />
+                          Copy GitHub/GitLab Webhook
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+
                 {/* Expandable Dark Netlify Build Console */}
                 {logsExpanded && (
                   <div className="border-t border-zinc-800 bg-zinc-950 px-5 py-4 font-mono text-xs">
@@ -546,10 +639,39 @@ export function AppsClient({
                         BUILD PIPELINE &bull; `{app.build_command}` &bull; Node
                         22 LTS
                       </span>
-                      <span className="text-emerald-400">EXIT CODE 0</span>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => void refreshAppTelemetry(app.id)}
+                          disabled={loadingLogsId === app.id}
+                          className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] text-zinc-300 hover:border-zinc-500 hover:text-white cursor-pointer"
+                        >
+                          <RefreshCw
+                            className={`h-2.5 w-2.5 ${
+                              loadingLogsId === app.id ? "animate-spin" : ""
+                            }`}
+                          />
+                          Sync Live Logs
+                        </button>
+                        <span
+                          className={
+                            app.deploy_status === "failed"
+                              ? "text-red-400"
+                              : app.deploy_status === "building"
+                              ? "text-amber-300"
+                              : "text-emerald-400"
+                          }
+                        >
+                          {app.deploy_status === "failed"
+                            ? "EXIT CODE 1"
+                            : app.deploy_status === "building"
+                            ? "BUILDING..."
+                            : "EXIT CODE 0"}
+                        </span>
+                      </div>
                     </div>
                     <div className="space-y-1 leading-relaxed">
-                      {buildTerminalLines(app).map((line, idx) => (
+                      {(liveLogsMap[app.id] ?? buildTerminalLines(app)).map((line, idx) => (
                         <div key={idx} className="flex gap-3">
                           <span className="select-none text-zinc-600 shrink-0">
                             {line.ts}
@@ -871,6 +993,23 @@ export function AppsClient({
                   value={gitRepoUrl}
                   onChange={(e) => setGitRepoUrl(e.target.value)}
                   required
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="gitDeployToken">
+                  Private Repo Access Token{" "}
+                  <span className="font-normal text-zinc-400">
+                    (Optional — for private GitHub / GitLab repos)
+                  </span>
+                </Label>
+                <Input
+                  id="gitDeployToken"
+                  type="password"
+                  autoComplete="off"
+                  placeholder="github_pat_... or glpat-... (leave blank for public repos)"
+                  value={gitDeployToken}
+                  onChange={(e) => setGitDeployToken(e.target.value)}
                 />
               </div>
 

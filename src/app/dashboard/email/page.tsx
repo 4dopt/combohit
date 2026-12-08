@@ -1,6 +1,6 @@
 import { getTenantContext } from "@/lib/tenant";
 import { listOrgApps, listOrgMailboxes } from "@/lib/control-plane-store";
-import { provisionDomainZone } from "@/lib/providers/emailAdapter";
+import { getDomainDnsBundle } from "@/lib/providers/emailAdapter";
 import { BRAND } from "@/lib/brand";
 import { EmailClient } from "./email-client";
 
@@ -14,7 +14,7 @@ export default async function EmailPage() {
 
   const defaultDomain =
     mailboxes[0]?.domain ?? apps[0]?.custom_domain ?? "northstardigital.io";
-  const dnsBundle = await provisionDomainZone(defaultDomain);
+  const dnsBundle = await getDomainDnsBundle(defaultDomain);
   const initialDnsRecords = dnsBundle.records.map((r) => ({
     ...r,
     status: (mailboxes.length > 0 ? "verified" : "pending") as

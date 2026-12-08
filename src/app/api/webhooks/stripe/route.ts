@@ -14,6 +14,7 @@ import {
 import { suspendDomainMail } from "@/lib/providers/emailAdapter";
 import { sendTransactionalAlert } from "@/lib/notifications";
 import type { PlanTier } from "@/lib/brand";
+import type { SubscriptionStatus } from "@/types/database";
 
 /**
  * Stripe Webhook Orchestrator (`stripe-lifecycle-sync`)
@@ -24,11 +25,35 @@ import type { PlanTier } from "@/lib/brand";
  *         first; only suspend containers after 7-day grace period or explicit cancellation.
  */
 
-function mapPriceIdToTier(priceId?: string | null): PlanTier {
-  if (!priceId) return "launch";
+function mapPriceIdToTier(
+  priceId?: string | null,
+  fallback: PlanTier = "launch"
+): PlanTier {
+  if (!priceId) return fallback;
   if (priceId === process.env.STRIPE_PRICE_DEDICATED) return "dedicated";
   if (priceId === process.env.STRIPE_PRICE_SCALE) return "scale";
-  return "launch";
+  if (priceId === process.env.STRIPE_PRICE_LAUNCH) return "launch";
+  return fallback;
+}
+
+function mapStripeSubscriptionStatus(
+  stripeStatus: Stripe.Subscription.Status
+): SubscriptionStatus {
+  switch (stripeStatus) {
+    case "active":
+    case "trialing":
+      return "active";
+    case "past_due":
+    case "unpaid":
+    case "paused":
+      return "past_due";
+    case "canceled":
+      return "canceled";
+    case "incomplete":
+    case "incomplete_expired":
+    default:
+      return "incomplete";
+  }
 }
 
 async function fetchOrgResourceIds(orgId: string) {
@@ -129,6 +154,81 @@ export async function POST(req: Request) {
               plan_tier: planTier,
             },
           });
+        }
+        break;
+      }
+
+      case "customer.subscription.updated": {
+        const subscription = event.data.object as Stripe.Subscription;
+        const customerId =
+          typeof subscription.customer === "string"
+            ? subscription.customer
+            : null;
+        const admin = createServiceRoleClient();
+
+        if (admin && (customerId || subscription.metadata?.org_id)) {
+          const query = admin
+            .from("organizations")
+            .select("id, plan_tier, subscription_status");
+          const { data: org } = customerId
+            ? await query.eq("stripe_customer_id", customerId).maybeSingle()
+            : await query
+                .eq("id", String(subscription.metadata?.org_id))
+                .maybeSingle();
+
+          if (org) {
+            const currentTier = org.plan_tier as PlanTier;
+            const metaTier = subscription.metadata?.plan_tier as
+              | PlanTier
+              | undefined;
+            const firstPriceId =
+              subscription.items?.data?.[0]?.price?.id ?? null;
+
+            const nextTier: PlanTier =
+              metaTier && ["launch", "scale", "dedicated"].includes(metaTier)
+                ? metaTier
+                : mapPriceIdToTier(firstPriceId, currentTier);
+
+            const nextStatus = mapStripeSubscriptionStatus(subscription.status);
+            const wasInactive = org.subscription_status !== "active";
+
+            await updateOrganizationPlanAndStatus({
+              orgId: org.id,
+              planTier: nextTier,
+              subscriptionStatus: nextStatus,
+              stripeCustomerId: customerId,
+              stripeSubscriptionId: subscription.id,
+            });
+
+            if (wasInactive && nextStatus === "active") {
+              const { appIds, dbIds } = await fetchOrgResourceIds(org.id);
+              await resumeOrgResources(appIds, dbIds);
+            } else if (
+              org.subscription_status !== "canceled" &&
+              nextStatus === "canceled"
+            ) {
+              const { appIds, dbIds, domains } = await fetchOrgResourceIds(
+                org.id
+              );
+              await suspendOrgResources(appIds, dbIds);
+              for (const domain of domains) {
+                await suspendDomainMail(domain);
+              }
+            }
+
+            await appendAuditLog({
+              orgId: org.id,
+              action: "customer.subscription.updated",
+              provider: "stripe",
+              status: "success",
+              metadata: {
+                stripe_event_id: event.id,
+                previous_tier: currentTier,
+                plan_tier: nextTier,
+                subscription_status: nextStatus,
+              },
+            });
+          }
         }
         break;
       }

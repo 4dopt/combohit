@@ -12,6 +12,10 @@ export async function GET(request: Request) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
 
     if (!error) {
+      if (safeNext.startsWith("/reset-password")) {
+        return NextResponse.redirect(`${origin}${safeNext}`);
+      }
+
       const {
         data: { user },
       } = await supabase.auth.getUser();

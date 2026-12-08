@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import dns from "node:dns/promises";
 import { z } from "zod";
 import { getTenantContext } from "@/lib/tenant";
-import { provisionDomainZone } from "@/lib/providers/emailAdapter";
+import { getDomainDnsBundle } from "@/lib/providers/emailAdapter";
 
 const querySchema = z.object({
   domain: z
@@ -51,6 +51,11 @@ async function safeLookupEdgeRouting(domain: string): Promise<string[]> {
   }
 }
 
+function extractDkimPublicKeyParam(recordValue: string): string | null {
+  const match = recordValue.replace(/\s+/g, "").match(/(?:^|;)p=([A-Za-z0-9+/=]+)/i);
+  return match ? match[1] : null;
+}
+
 export async function POST(req: Request) {
   const ctx = await getTenantContext();
   if (!ctx.user || !ctx.organization) {
@@ -67,13 +72,15 @@ export async function POST(req: Request) {
   }
 
   const domain = parsed.data.domain.toLowerCase();
-  const bundle = await provisionDomainZone(domain);
+  const bundle = await getDomainDnsBundle(domain);
+  const dkimRecord = bundle.records.find((r) => r.purpose === "DKIM Signature");
+  const dkimHost = dkimRecord?.host ?? "dkim._domainkey";
 
   const [mxValues, rootTxtValues, dkimTxtValues, dmarcTxtValues, edgeTargets] =
     await Promise.all([
       safeLookupMx(domain),
       safeLookupTxt(domain),
-      safeLookupTxt(`dkim._domainkey.${domain}`),
+      safeLookupTxt(`${dkimHost}.${domain}`),
       safeLookupTxt(`_dmarc.${domain}`),
       safeLookupEdgeRouting(domain),
     ]);
@@ -108,10 +115,17 @@ export async function POST(req: Request) {
         detectedSummary = spf;
       }
     } else if (rec.purpose === "DKIM Signature") {
-      const dkim = dkimTxtValues.find((t) => t.startsWith("v=DKIM1"));
+      const dkim = dkimTxtValues.find((t) => /^v=DKIM1/i.test(t.trim()));
       if (dkim) {
-        status = "verified";
-        detectedSummary = "DKIM public key active";
+        const expectedP = extractDkimPublicKeyParam(rec.value);
+        const actualP = extractDkimPublicKeyParam(dkim);
+        if (!expectedP || expectedP === actualP) {
+          status = "verified";
+          detectedSummary = `DKIM public key verified (${rec.host})`;
+        } else {
+          status = "propagating";
+          detectedSummary = `DKIM key detected on ${rec.host} (mismatch with expected key)`;
+        }
       }
     } else if (rec.purpose === "DMARC Policy") {
       const dmarc = dmarcTxtValues.find((t) =>

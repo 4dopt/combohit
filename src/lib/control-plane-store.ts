@@ -6,6 +6,7 @@ import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { decryptSecret, encryptSecret } from "@/lib/security/crypto";
 import { sanitizeAuditMetadata } from "@/lib/security/sanitize";
+import { buildGitDeployWebhookUrl } from "@/lib/security/git-webhook";
 import { BRAND, PLAN_CATALOG, type PlanTier } from "@/lib/brand";
 import type {
   CloudAppPublic,
@@ -15,6 +16,7 @@ import type {
   CloudMailbox,
   Organization,
   ProvisioningLog,
+  DeployStatus,
   SubscriptionStatus,
 } from "@/types/database";
 
@@ -273,6 +275,7 @@ function writeLocalStore(data: LocalControlPlaneData) {
 }
 
 export interface EnrichedCloudApp extends CloudAppPublic {
+  deploy_webhook_url?: string;
   build_command: string;
   commit_sha: string;
   commit_message: string;
@@ -327,6 +330,7 @@ export async function listOrgApps(orgId: string): Promise<EnrichedCloudApp[]> {
         build_duration_sec: a.build_duration_sec ?? 28,
         region: a.region ?? "us-east-1",
         env_keys: a.env_keys ?? ["NODE_ENV"],
+        deploy_webhook_url: buildGitDeployWebhookUrl(orgId, a.id),
       }));
   }
 
@@ -355,6 +359,7 @@ export async function listOrgApps(orgId: string): Promise<EnrichedCloudApp[]> {
     build_duration_sec: 29,
     region: row.region ?? "us-east-1",
     env_keys: Array.isArray(row.env_keys) ? row.env_keys : ["NODE_ENV"],
+    deploy_webhook_url: buildGitDeployWebhookUrl(orgId, row.id),
   }));
 }
 
@@ -671,6 +676,68 @@ export async function markAppRedeployed(
     })
     .eq("org_id", orgId)
     .eq("id", appId);
+}
+
+export async function syncAppDeploymentStatus(
+  orgId: string,
+  appId: string,
+  nextStatus: DeployStatus
+): Promise<void> {
+  const { isConfigured } = getSupabaseConfig();
+  if (!isConfigured || process.env.NEXT_PUBLIC_DEMO_MODE === "true") {
+    const store = readLocalStore();
+    const target = store.apps.find((a) => a.org_id === orgId && a.id === appId);
+    if (target && target.deploy_status !== nextStatus) {
+      target.deploy_status = nextStatus;
+      writeLocalStore(store);
+    }
+    return;
+  }
+
+  const admin = createServiceRoleClient();
+  if (!admin) return;
+  await admin
+    .from("cloud_apps")
+    .update({ deploy_status: nextStatus })
+    .eq("org_id", orgId)
+    .eq("id", appId);
+}
+
+export async function getAppWithOrgForWebhook(appId: string): Promise<{
+  app: CloudAppRow;
+  subscriptionStatus: SubscriptionStatus;
+} | null> {
+  const { isConfigured } = getSupabaseConfig();
+  if (!isConfigured || process.env.NEXT_PUBLIC_DEMO_MODE === "true") {
+    const store = readLocalStore();
+    const app = store.apps.find((a) => a.id === appId);
+    if (!app) return null;
+    const org = store.organizations.find((o) => o.id === app.org_id);
+    return {
+      app,
+      subscriptionStatus: org?.subscription_status ?? "active",
+    };
+  }
+
+  const admin = createServiceRoleClient();
+  if (!admin) return null;
+  const { data: app } = await admin
+    .from("cloud_apps")
+    .select("*")
+    .eq("id", appId)
+    .maybeSingle<CloudAppRow>();
+  if (!app) return null;
+
+  const { data: org } = await admin
+    .from("organizations")
+    .select("subscription_status")
+    .eq("id", app.org_id)
+    .maybeSingle<{ subscription_status: SubscriptionStatus }>();
+
+  return {
+    app,
+    subscriptionStatus: org?.subscription_status ?? "incomplete",
+  };
 }
 
 export async function listOrgDatabases(

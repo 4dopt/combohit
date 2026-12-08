@@ -28,6 +28,23 @@ const credentialsSchema = z.object({
     .max(128, "Password is too long."),
 });
 
+const emailOnlySchema = z.object({
+  email: z.string().trim().email("Enter a valid work email address."),
+});
+
+const resetPasswordSchema = z
+  .object({
+    password: z
+      .string()
+      .min(8, "New password must be at least 8 characters long.")
+      .max(128, "Password is too long."),
+    confirmPassword: z.string(),
+  })
+  .refine((val) => val.password === val.confirmPassword, {
+    message: "Passwords do not match.",
+    path: ["confirmPassword"],
+  });
+
 const signupSchema = credentialsSchema.extend({
   orgName: z
     .string()
@@ -190,6 +207,101 @@ export async function signupAction(
     success:
       "Check your inbox for a verification link to activate your workspace.",
   };
+}
+
+export async function forgotPasswordAction(
+  _prevState: AuthFormState,
+  formData: FormData
+): Promise<AuthFormState> {
+  const parsed = emailOnlySchema.safeParse({
+    email: formData.get("email"),
+  });
+
+  if (!parsed.success) {
+    return {
+      error: parsed.error.issues[0]?.message ?? "Enter a valid work email.",
+    };
+  }
+
+  const { isConfigured } = getSupabaseConfig();
+  if (!isConfigured) {
+    return {
+      success:
+        "Sandbox mode active: no email server required — open /reset-password directly to set a new password.",
+    };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.resetPasswordForEmail(
+    parsed.data.email,
+    {
+      redirectTo: `${BRAND.appUrl}/auth/callback?next=/reset-password`,
+    }
+  );
+
+  if (error) {
+    return {
+      error: maskWhiteLabelMessage(
+        error.message,
+        "Unable to send password recovery email right now."
+      ),
+    };
+  }
+
+  return {
+    success:
+      "If an account exists for that email address, a password recovery link has been sent.",
+  };
+}
+
+export async function resetPasswordAction(
+  _prevState: AuthFormState,
+  formData: FormData
+): Promise<AuthFormState> {
+  const parsed = resetPasswordSchema.safeParse({
+    password: formData.get("password"),
+    confirmPassword: formData.get("confirmPassword"),
+  });
+
+  if (!parsed.success) {
+    return {
+      error: parsed.error.issues[0]?.message ?? "Enter a valid new password.",
+    };
+  }
+
+  const { isConfigured } = getSupabaseConfig();
+  if (!isConfigured) {
+    revalidatePath("/", "layout");
+    redirect("/login?reset=1");
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return {
+      error:
+        "Your password recovery link has expired or is invalid. Request a new link.",
+    };
+  }
+
+  const { error } = await supabase.auth.updateUser({
+    password: parsed.data.password,
+  });
+
+  if (error) {
+    return {
+      error: maskWhiteLabelMessage(
+        error.message,
+        "Unable to update password right now."
+      ),
+    };
+  }
+
+  revalidatePath("/", "layout");
+  redirect("/dashboard");
 }
 
 export async function createOrganizationAction(
